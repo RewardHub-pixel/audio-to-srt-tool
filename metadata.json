@@ -1,0 +1,6 @@
+{
+  "name": "Audio to SRT Tool",
+  "description": "Voiceover to TXT, Sentence SRT & Word SRT",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
