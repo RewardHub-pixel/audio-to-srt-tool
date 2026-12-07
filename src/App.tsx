@@ -1,16 +1,20 @@
-import React, { useId, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import {
   AlertCircle,
   Check,
+  CheckCircle2,
   Copy,
   Download,
   FileAudio,
   Loader2,
+  Sparkles,
   Upload,
   X,
 } from 'lucide-react';
 import type { OutputFormat, TranscriptionResponse } from './types/transcription.ts';
 import { buildSuggestedFilename } from './utils/srt.ts';
+import { LegalFooter } from './components/LegalFooter.tsx';
+import { PricingSection } from './components/PricingSection.tsx';
 
 const MAX_FILE_SIZE_BYTES = 500 * 1024 * 1024;
 const CLIENT_TIMEOUT_MS = 130_000;
@@ -74,10 +78,32 @@ function sanitizeExportFilename(rawName: string, format: OutputFormat): string {
   return `${safeBase}${expectedExt}`;
 }
 
+const PRO_CREDITS_STORAGE_KEY = 'proCredits';
+
+function readStoredProCredits(): number {
+  try {
+    const raw = window.localStorage.getItem(PRO_CREDITS_STORAGE_KEY);
+    if (!raw) return 0;
+    const parsed = Number.parseInt(raw, 10);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeStoredProCredits(credits: number): void {
+  try {
+    window.localStorage.setItem(PRO_CREDITS_STORAGE_KEY, String(Math.max(0, credits)));
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+}
+
 export default function App() {
   const fileInputId = useId();
   const formatGroupName = useId();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const uploaderSectionRef = useRef<HTMLElement | null>(null);
 
   const [audioFile, setAudioFile] = useState<File | null>(null);
   const [format, setFormat] = useState<OutputFormat>('sentence_srt');
@@ -90,6 +116,31 @@ export default function App() {
   const [downloadFilename, setDownloadFilename] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [proCredits, setProCredits] = useState<number>(() => readStoredProCredits());
+  const [showPaymentSuccessBanner, setShowPaymentSuccessBanner] = useState(false);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('payment') === 'success') {
+      writeStoredProCredits(100);
+      setProCredits(100);
+      setShowPaymentSuccessBanner(true);
+
+      params.delete('payment');
+      const remainingSearch = params.toString();
+      const nextUrl = `${window.location.pathname}${remainingSearch ? `?${remainingSearch}` : ''}${window.location.hash}`;
+      window.history.replaceState({}, '', nextUrl);
+    }
+  }, []);
+
+  const consumeProCreditIfAvailable = () => {
+    setProCredits((prev) => {
+      if (prev <= 0) return prev;
+      const next = prev - 1;
+      writeStoredProCredits(next);
+      return next;
+    });
+  };
 
   const validateAndSetFile = (file: File) => {
     setError(null);
@@ -204,6 +255,7 @@ export default function App() {
               event.suggestedFilename ||
               buildSuggestedFilename(event.output, event.format).filename;
             setDownloadFilename(suggested);
+            consumeProCreditIfAvailable();
             receivedResult = true;
           } else if (event.type === 'error') {
             throw new Error(event.error || 'Transcription failed.');
@@ -255,6 +307,7 @@ export default function App() {
         data.suggestedFilename ||
         buildSuggestedFilename(data.output, data.format).filename;
       setDownloadFilename(suggested);
+      consumeProCreditIfAvailable();
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
         setError(
@@ -328,21 +381,59 @@ export default function App() {
   })();
 
   return (
-    <div className="min-h-screen bg-[#121212] text-neutral-100">
-      <main className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6 sm:py-10">
+    <div className="flex min-h-screen flex-col bg-[#121212] text-neutral-100">
+      <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-6 sm:px-6 sm:py-10">
         {/* 1. Top Header */}
         <header className="mb-6 sm:mb-8">
-          <h1 className="text-2xl font-bold tracking-tight text-neutral-100 sm:text-3xl text-balance">
-            Audio to SRT Tool
-          </h1>
-          <p className="mt-1.5 text-sm text-neutral-400 sm:text-base">
-            Voiceover to TXT, Sentence SRT &amp; Word SRT
-          </p>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight text-neutral-100 sm:text-3xl text-balance">
+                Audio to SRT Tool
+              </h1>
+              <p className="mt-1.5 text-sm text-neutral-400 sm:text-base">
+                Voiceover to TXT, Sentence SRT &amp; Word SRT
+              </p>
+            </div>
+
+            {proCredits > 0 && (
+              <div
+                aria-label={`${proCredits} Pro Credits remaining`}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#E65100]/45 bg-[#E65100]/15 px-3 py-1.5 text-xs font-semibold text-[#FF9D66] tabular-nums whitespace-nowrap shrink-0"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-[#FF8A47]" aria-hidden="true" />
+                <span>Pro Credits: {proCredits}</span>
+              </div>
+            )}
+          </div>
+
+          {showPaymentSuccessBanner && (
+            <div
+              role="status"
+              className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200"
+            >
+              <div className="flex items-center gap-2.5">
+                <CheckCircle2
+                  className="h-5 w-5 shrink-0 text-emerald-400"
+                  aria-hidden="true"
+                />
+                <span>Payment successful! 100 Pro Credits added to your account.</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPaymentSuccessBanner(false)}
+                aria-label="Dismiss payment confirmation"
+                className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg text-emerald-300 transition-colors hover:bg-emerald-500/20 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 shrink-0"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+          )}
         </header>
 
         <div className="flex flex-col gap-5 sm:gap-6">
           {/* 2. Audio Uploader */}
           <section
+            ref={uploaderSectionRef}
             aria-label="Audio Uploader"
             className="rounded-2xl border border-white/[0.08] bg-[#1E1E1E] p-4 sm:p-6"
           >
@@ -623,7 +714,15 @@ export default function App() {
             </div>
           </section>
         </div>
+
+        <PricingSection
+          proCredits={proCredits}
+          onSelectFreeStarter={() =>
+            uploaderSectionRef.current?.scrollIntoView({ behavior: 'smooth' })
+          }
+        />
       </main>
+      <LegalFooter />
     </div>
   );
 }
